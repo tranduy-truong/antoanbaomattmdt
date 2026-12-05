@@ -33,3 +33,5 @@ Route::post('/mobile/orders/{id}/cancel', [\App\Http\Controllers\Api\MobileCheck
 Route::post('/mobile/contact', [\App\Http\Controllers\Clients\ContactController::class, 'sendMobileContact'])->middleware('throttle:5,1');
 
 Route::post('/mobile/search/image', [\App\Http\Controllers\Api\ImageSearchController::class, 'recognize'])->middleware('throttle:5,1');
+
+Route::post('/mobile/promotions/quote', [\App\Http\Controllers\Api\MobileCheckoutController::class, 'promotionsQuote'])->middleware('throttle:120,1');

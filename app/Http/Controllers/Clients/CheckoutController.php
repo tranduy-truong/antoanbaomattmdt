@@ -27,10 +27,22 @@ class CheckoutController extends Controller
         }
 
         $cartItems = CartItem::where('user_id', $user->id)->with('product')->get();
-        $totalPrice = $cartItems->sum(function ($item) {
-            return $item->product->price * $item->quantity;
-        });
-        return view('clients.pages.checkout', compact('addresses', 'defaultAddress', 'cartItems', 'totalPrice'));
+        $requestedCode = request()->query('coupon_code');
+        $couponCode = is_string($requestedCode) && strlen($requestedCode) <= 32 ? $requestedCode : null;
+        $promotions = app(\App\Services\Promotions::class);
+        $couponError = null;
+        try {
+            $quote = $promotions->quote($cartItems->pluck('quantity', 'product_id'), $couponCode);
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            if (!isset($error->errors()['coupon_code'])) {
+                return redirect()->route('cart.index')->withErrors($error->errors());
+            }
+            $couponError = $error->getMessage();
+            $quote = $promotions->quote($cartItems->pluck('quantity', 'product_id'), null);
+        }
+        $totalPrice = $quote['total'];
+        return view('clients.pages.checkout', compact('addresses', 'defaultAddress', 'cartItems',
+            'totalPrice', 'quote', 'couponCode', 'couponError'));
     }
 
     // get address for checkout page ajax
@@ -56,7 +68,9 @@ class CheckoutController extends Controller
     {
         $request->validate([
             'address_id' => ['required', \Illuminate\Validation\Rule::exists('shipping_addresses', 'id')->where('user_id', Auth::id())->whereNull('deleted_at')],
-            'payment_method' => 'required|in:cash,paypal,payos'
+            'payment_method' => 'required|in:cash,payos',
+            'coupon_code' => 'nullable|string|max:32',
+            'promotion_signature' => 'required|string|size:64'
         ]);
         $isPayOS = $request->payment_method === 'payos';
         abort_if($isPayOS && !\App\Support\VinmarkPayOS::enabled(), 503);
@@ -70,46 +84,23 @@ class CheckoutController extends Controller
         }
         DB::beginTransaction();
         try {
-            if ($isPayOS) {
-                \App\Models\User::whereKey($user->id)->lockForUpdate()->firstOrFail();
-                $cartItems = CartItem::where('user_id', $user->id)->lockForUpdate()->get();
-                if ($cartItems->isEmpty()) {
-                    throw new \RuntimeException('Cart is empty.');
-                }
-                $products = \App\Models\Product::whereIn('id', $cartItems->pluck('product_id'))
-                    ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-                foreach ($cartItems as $item) {
-                    $product = $products->get($item->product_id);
-                    if (!$product || $product->status !== 'in_stock' || $product->stock < $item->quantity) {
-                        throw new \RuntimeException('Product is unavailable.');
-                    }
-                    $item->setRelation('product', $product);
-                }
+            \App\Models\User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $cartItems = CartItem::where('user_id', $user->id)->lockForUpdate()->get();
+            if ($cartItems->isEmpty()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['cart' => 'Giỏ hàng trống.']);
             }
-
-            // create order
-            $order = new Order();
-            $order->user_id = $user->id;
-            $order->shipping_address_id = $request->address_id;
-            $order->total_price = $cartItems->sum(fn($item) => $item->quantity * $item->product->price);
-            $order->status = 'pending';
-            $order->save();
-
-            // create order items
-            foreach ($cartItems as $item) {
-                OrderItem::create([
-                    'order_id' => $order->id,
-                    'product_id' => $item->product->id,
-                    'quantity' => $item->quantity,
-                    'price' => $item->product->price,
-                ]);
-                $product = $item->product;
-                // decrease product stock
-                if ($product->stock < $item->quantity) {
-                    throw new \Exception("Sản phẩm {$product->name} không đủ số lượng trong kho.");
-                }
-                $product->decrement('stock', $item->quantity);
+            $promotions = app(\App\Services\Promotions::class);
+            $quote = $promotions->quote($cartItems->pluck('quantity', 'product_id'), $request->input('coupon_code'), lock: true);
+            if (!hash_equals($quote['signature'], $request->input('promotion_signature'))) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['cart' => 'Giỏ hàng hoặc ưu đãi đã đổi. Hãy xem lại tổng tiền.']);
             }
+            $order = Order::create([
+                'user_id' => $user->id,
+                'shipping_address_id' => $request->address_id,
+                'total_price' => $quote['total'],
+                'status' => 'pending',
+            ]);
+            $promotions->record($order, $quote);
 
             // create payment
             $payment = Payment::create([
@@ -130,6 +121,9 @@ class CheckoutController extends Controller
             }
             toastr()->success('Đặt hàng thành công!');
             return redirect()->route('account');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            DB::rollBack();
+            return redirect()->route('checkout', $request->only('coupon_code'))->withErrors($e->errors());
         } catch (\Exception $e) {
             Log::error('Lỗi đặt hàng', ['exception_type' => get_class($e)]);
             DB::rollBack();

@@ -230,7 +230,7 @@
 
                                                 <div class="product-price">
                                                     <span class="bhx-price">
-                                                        {{ number_format($product->price, 0, '.', '.') }}₫
+                                                        @include('clients.components.price-promotion', ['product' => $product])
                                                     </span>
                                                 </div>
                                             </div>
@@ -348,7 +348,7 @@
                                         href="{{ route('product.detail', $product->slug) }}">{{ $product->name }}</a>
                                 </h2>
                                 <div class="product-price">
-                                    <span>{{ number_format($product->price, 0, '.', '.') }}VND</span>
+                                    @include('clients.components.price-promotion', ['product' => $product])
                                 </div>
                             </div>
                         </div>

@@ -151,6 +151,42 @@ class MobileOrderPaymentTest extends TestCase
         return ['Authorization' => 'Bearer ' . $token];
     }
 
+    public function test_promotions_apply_once_and_preserve_paid_and_gift_stock(): void
+    {
+        $token = $this->customer('buyer');
+        $body = $this->orderBody('cash');
+        $id = $body['items'][0]['id'];
+        \App\Models\Promotion::create(['name' => 'Giảm Bí đỏ', 'type' => 'percent', 'product_id' => $id,
+            'enabled' => true, 'percent' => 20]);
+        \App\Models\Promotion::create(['name' => 'Quà Bí đỏ', 'type' => 'gift', 'product_id' => $id,
+            'gift_product_id' => $id, 'enabled' => true, 'buy_quantity' => 1, 'gift_quantity' => 2]);
+        $voucher = \App\Models\Promotion::create(['name' => 'Mã thử', 'type' => 'voucher', 'code' => 'TEST10',
+            'enabled' => true, 'percent' => 10, 'min_total' => 20000, 'usage_limit' => 1]);
+
+        $this->getJson("/api/products/$id")->assertOk()->assertJsonPath('offerDescription', 'MUA 1 TẶNG 2')
+            ->assertJsonPath('salePrice', 10400);
+        $input = ['items' => $body['items'], 'coupon_code' => 'test10'];
+        $this->postJson('/api/mobile/promotions/quote', ['items' => [['id' => $id, 'quantity' => 1]],
+            'coupon_code' => 'TEST10'], $token)->assertUnprocessable();
+        $quote = $this->postJson('/api/mobile/promotions/quote', $input, $token)->assertOk()
+            ->assertJsonPath('rows.1.gift', true)->assertJsonPath('rows.1.quantity', 2)
+            ->assertJsonPath('unavailableGifts', true)->assertJsonPath('total', 18720)->json();
+        $body['items'][0]['price'] = 10400;
+        $body += ['promotion_signature' => str_repeat('0', 64), 'coupon_code' => 'test10'];
+        $this->postJson(self::ORDERS, $body, $token)->assertUnprocessable();
+        $this->assertSame(0, (int) $voucher->fresh()->used);
+
+        $body['promotion_signature'] = $quote['signature'];
+        $order = $this->postJson(self::ORDERS, $body, $token)->assertOk()->assertJsonPath('totalPrice', 18720)->json('id');
+        $this->postJson(self::ORDERS, $body, $token)->assertOk()->assertJsonPath('id', $order);
+        $this->assertSame(1, (int) $voucher->fresh()->used);
+        $this->assertDatabaseHas('order_items', ['order_id' => $order, 'quantity' => 2, 'price' => 0, 'is_gift' => true]);
+        $this->assertDatabaseHas('products', ['id' => $id, 'stock' => 1]);
+        $this->postJson(self::ORDERS . "/$order/cancel", [], $token)->assertOk();
+        $this->assertDatabaseHas('products', ['id' => $id, 'stock' => 5]);
+        $this->postJson('/api/mobile/promotions/quote', $input, $token)->assertUnprocessable();
+    }
+
     private function orderBody(string $method): array
     {
         $category = DB::table('categories')->insertGetId(['name' => 'Rau củ', 'slug' => 'rau-cu']);

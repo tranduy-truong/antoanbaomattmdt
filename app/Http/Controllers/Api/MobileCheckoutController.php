@@ -286,6 +286,8 @@ class MobileCheckoutController extends Controller
             'paymentMethod' => $order->payment?->payment_method,
             'paymentStatus' => MobileOrderPaymentController::summary($order)['paymentStatus'],
             'paymentUrl' => $order->payment?->status === 'pending' ? $order->payment->payos_checkout_url : null,
+            'discountCode' => $order->discount_code,
+            'discountAmount' => (float) $order->discount_amount,
             'canCancel' => $order->canCancel(),
             'items' => $order->orderItems->map(fn (OrderItem $item) => [
                 'productId' => (string) $item->product_id,
@@ -293,9 +295,29 @@ class MobileCheckoutController extends Controller
                 'image' => $item->product?->firstImage ? url('storage/' . $item->product->firstImage->image) : null,
                 'quantity' => (int) $item->quantity,
                 'price' => (float) $item->price,
-                'reviewable' => $order->status === 'completed' && $item->product !== null && !$reviewed->has($item->product_id),
+                'gift' => (bool) $item->is_gift,
+                'oldPrice' => $item->original_price === null ? null : (float) $item->original_price,
+                'reviewable' => !$item->is_gift && $order->status === 'completed' && $item->product !== null && !$reviewed->has($item->product_id),
             ]),
         ]));
+    }
+
+    public function promotionsQuote(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'items' => 'required|array|min:1|max:100',
+            'items.*.id' => 'required|integer|min:1|distinct',
+            'items.*.quantity' => 'required|integer|min:1|max:999',
+            'coupon_code' => 'nullable|string|max:32',
+        ]);
+        if (!empty($data['coupon_code']) && !$this->sessionUser($request)) {
+            return response()->json(['message' => 'Đăng nhập để sử dụng mã giảm giá.'], 401);
+        }
+        $quote = app(\App\Services\Promotions::class)->quote(
+            collect($data['items'])->pluck('quantity', 'id'), $data['coupon_code'] ?? null
+        );
+        unset($quote['voucherId']);
+        return response()->json($quote, headers: ['Cache-Control' => 'no-store']);
     }
 
     public function store(Request $request): JsonResponse
@@ -304,6 +326,8 @@ class MobileCheckoutController extends Controller
             'request_id' => 'required|uuid',
             'payment_method' => 'sometimes|in:cash,payos',
             'native_transfer' => 'sometimes|boolean',
+            'coupon_code' => 'nullable|string|max:32',
+            'promotion_signature' => 'nullable|string|size:64',
             'shipping_address_id' => 'sometimes|required|integer|min:1',
             'items' => 'required|array|min:1|max:100',
             'items.*.id' => 'required|integer|min:1|distinct',
@@ -343,18 +367,20 @@ class MobileCheckoutController extends Controller
                 }
 
                 $items = collect($data['items'])->keyBy('id');
-                $products = Product::whereIn('id', $items->keys())->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-                $total = 0;
-                foreach ($items as $id => $item) {
-                    $product = $products->get($id);
-                    if (!$product || $product->status !== 'in_stock' || $product->stock < $item['quantity']) {
-                        throw ValidationException::withMessages(['items' => 'Có sản phẩm không còn đủ hàng. Hãy mở lại giỏ để cập nhật.']);
+                $promotions = app(\App\Services\Promotions::class);
+                $quote = $promotions->quote($items->map(fn ($item) => $item['quantity']),
+                    $data['coupon_code'] ?? null, lock: true);
+                foreach ($quote['rows'] as $row) {
+                    if (!$row['gift'] && (float) $items[$row['productId']]['price'] !== $row['price']) {
+                        throw ValidationException::withMessages(['items' => 'Giá sản phẩm đã thay đổi. Hãy kiểm tra giỏ hàng.']);
                     }
-                    if ((float) $product->price !== (float) $item['price']) {
-                        throw ValidationException::withMessages(['items' => 'Giá sản phẩm đã thay đổi. Hãy mở lại giỏ để cập nhật.']);
-                    }
-                    $total += $product->price * $item['quantity'];
                 }
+                $signature = $data['promotion_signature'] ?? null;
+                if ($signature !== null && !hash_equals($quote['signature'], $signature)
+                    || $signature === null && ($quote['code'] !== null || collect($quote['rows'])->contains('gift', true))) {
+                    throw ValidationException::withMessages(['items' => 'Khuyến mãi đã thay đổi. Hãy cập nhật giỏ hàng trước khi đặt.']);
+                }
+                $total = $quote['total'];
 
                 $order = new Order([
                     'user_id' => $user->id,
@@ -365,15 +391,8 @@ class MobileCheckoutController extends Controller
                 $order->mobile_request_id = $data['request_id'];
                 $order->save();
 
+                $promotions->record($order, $quote);
                 foreach ($items as $id => $item) {
-                    $product = $products->get($id);
-                    OrderItem::create([
-                        'order_id' => $order->id,
-                        'product_id' => $id,
-                        'quantity' => $item['quantity'],
-                        'price' => $product->price,
-                    ]);
-                    $product->decrement('stock', $item['quantity']);
                     $cartItem = CartItem::where('user_id', $user->id)->where('product_id', $id)->lockForUpdate()->first();
                     if ($cartItem && $cartItem->quantity <= $item['quantity']) {
                         $cartItem->delete();

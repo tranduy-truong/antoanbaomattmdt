@@ -58,7 +58,9 @@ class CatalogController extends Controller
         $images = $product->images->pluck('image')->filter()
             ->map(fn (string $path) => ['url' => url('storage/' . $path)])->values()->all();
 
-        return [
+        $promotions = app(\App\Services\Promotions::class);
+        $rules = once(fn () => $promotions->rules());
+        return $promotions->offers($rules, $product) + [
             '_id' => (string) $product->id,
             'name' => $product->name,
             'description' => $product->description,

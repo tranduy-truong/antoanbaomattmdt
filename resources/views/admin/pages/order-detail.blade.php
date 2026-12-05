@@ -103,7 +103,7 @@
                                             <tbody>
                                                 @foreach ($order->orderItems as $item)
                                                     <tr>
-                                                        <td>{{ $item->product->name }}</td>
+                                                        <td>{{ $item->product->name }} @if ($item->is_gift)<strong>Quà tặng giá 0đ</strong>@endif</td>
                                                         <td>
                                                             <img src="{{ $item->product->image_url }}"
                                                                 alt="{{ $item->product->name }}" width="50">
@@ -141,13 +141,16 @@
                                                 <tbody>
                                                     <tr>
                                                         <th style="width:50%">Tiền hàng:</th>
-                                                        <td>{{ number_format($order->total_price - 25000, 0, ',', '.') }} đ
+                                                        <td>{{ number_format($order->orderItems->sum(fn ($item) => $item->price * $item->quantity), 0, ',', '.') }} đ
                                                         </td>
                                                     </tr>
                                                     <tr>
                                                         <th>Phí vận chuyển:</th>
-                                                        <td>{{ number_format(25000, 0, ',', '.') }} đ</td>
+                                                        <td>Miễn phí</td>
                                                     </tr>
+                                                    @if ($order->discount_amount > 0)
+                                                        <tr><th>Mã {{ $order->discount_code }}</th><td>−{{ number_format($order->discount_amount, 0, ',', '.') }} ₫</td></tr>
+                                                    @endif
                                                     <tr>
                                                         <th>Tổng cộng:</th>
                                                         <td><strong>{{ number_format($order->total_price, 0, ',', '.') }}

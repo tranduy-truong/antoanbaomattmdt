@@ -55,6 +55,9 @@ Route::prefix('admin')->group(function () {
             Route::get('/product/add', [ProductController::class, 'showFormAddProduct'])->name('admin.product.add');
             Route::post('/product/add', [ProductController::class, 'addProduct'])->name('admin.product.store');
 
+            Route::get('/promotions', [\App\Http\Controllers\Admin\PromotionController::class, 'index'])->name('admin.promotions.index');
+            Route::post('/promotions', [\App\Http\Controllers\Admin\PromotionController::class, 'save'])->name('admin.promotions.store');
+            Route::put('/promotions/{promotion}', [\App\Http\Controllers\Admin\PromotionController::class, 'save'])->whereNumber('promotion')->name('admin.promotions.update');
             Route::get('/products', [ProductController::class, 'index'])->name('admin.products.index');
             Route::post('/products/update', [ProductController::class, 'updateProduct']);
             Route::post('/products/delete', [ProductController::class, 'deleteProduct']);

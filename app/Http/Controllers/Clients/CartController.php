@@ -149,7 +149,28 @@ class CartController extends Controller
             // get cart items from session for guest user
             $cartItems = session()->get('cart', []);
         }
-        return view('clients.pages.cart', compact('cartItems'));
+        $quote = null;
+        if ($cartItems) {
+            try {
+                $quote = app(\App\Services\Promotions::class)->quote(
+                    collect($cartItems)->pluck('quantity', 'product_id'), null
+                );
+                foreach ($quote['rows'] as $row) {
+                    if (!$row['gift']) {
+                        foreach ($cartItems as &$item) {
+                            if ((string) $item['product_id'] === $row['productId']) {
+                                $item['oldPrice'] = $row['oldPrice'];
+                                $item['price'] = $row['price'];
+                            }
+                        }
+                        unset($item);
+                    }
+                }
+            } catch (\Illuminate\Validation\ValidationException $error) {
+                session()->flash('promotion_cart_error', $error->getMessage());
+            }
+        }
+        return view('clients.pages.cart', compact('cartItems', 'quote'));
     }
 
     // Other cart-related methods (update quantity, clear cart, etc.) can be added here

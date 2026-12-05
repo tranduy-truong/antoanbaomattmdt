@@ -609,7 +609,7 @@ $(document).ready(function () {
                 if (response.status) {
                     $("#cart_count").text(response.cart_count);
                     $(".mini-cart-icon").click(); // Tải lại mini-cart
-                    toastr.success("Đã xóa sản phẩm khỏi giỏ hàng!");
+                    window.location.reload();
                 } else {
                     toastr.error("Lỗi kết nối đến máy chủ!");
                 }
@@ -668,7 +668,7 @@ $(document).ready(function () {
                     $("#cart_item_total_" + productId).text(
                         response.item_total.toLocaleString() + " ₫",
                     );
-                    toastr.success("Cập nhật số lượng thành công!");
+                    window.location.reload();
                 } else {
                     toastr.error(
                         response.message || "Không thể cập nhật số lượng!",
@@ -728,7 +728,7 @@ $(document).ready(function () {
                         $(".shoping-cart-total").remove();
                     }
 
-                    toastr.success("Đã xóa sản phẩm khỏi giỏ hàng!");
+                    window.location.reload();
                 } else {
                     toastr.error("Lỗi kết nối đến máy chủ!");
                 }

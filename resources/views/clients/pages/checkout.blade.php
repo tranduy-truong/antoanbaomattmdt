@@ -79,8 +79,18 @@
                 <div class="col-lg-6">
                     <div class="ltn__checkout-payment-method mt-50">
                         <h4 class="title-2">Phương thức thanh toán</h4>
+                        @if ($errors->any())<p class="alert alert-danger">{{ $errors->first() }}</p>@endif
+                        <form action="{{ route('checkout') }}" method="GET" class="mb-3">
+                            <label for="coupon-code">Mã giảm giá</label>
+                            <input id="coupon-code" name="coupon_code" maxlength="32" value="{{ $couponCode }}">
+                            <button class="btn btn-outline-success" type="submit">Áp dụng</button>
+                            @if ($couponCode)<a href="{{ route('checkout') }}">Bỏ mã</a>@endif
+                            @if ($couponError)<p class="text-danger">{{ $couponError }}</p>@endif
+                        </form>
                         <form id="checkout-form" action="{{ route('checkout.placeOrder') }}" method="POST">
                             @csrf
+                            <input type="hidden" name="promotion_signature" value="{{ $quote['signature'] }}">
+                            <input type="hidden" name="coupon_code" value="{{ $quote['code'] }}">
                             <input type="hidden" name="address_id" value="{{ $defaultAddress->id }}">
                             <div id="checkout_payment">
                                 {{-- COD --}}
@@ -125,13 +135,16 @@
                         <table class="table">
                             <tbody>
 
-                                @foreach ($cartItems as $item)
+                                @foreach ($quote['rows'] as $row)
                                     <tr>
-                                        <td>{{ $item->product->name }} <strong>× {{ $item->quantity }}</strong></td>
-                                        <td>{{ number_format($item->product->price * $item->quantity, 0, ',', '.') }} ₫
-                                        </td>
+                                        <td>{{ $row['name'] }} × {{ $row['quantity'] }} @if ($row['gift']) <strong>Quà tặng giá 0đ</strong>@endif</td>
+                                        <td>{{ number_format($row['price'] * $row['quantity'], 0, ',', '.') }} ₫</td>
+                                    </tr>
                                 @endforeach
-                                </tr>
+                                @if ($quote['unavailableGifts'])<tr><td colspan="2">Một số suất quà đã hết hàng.</td></tr>@endif
+                                @if ($quote['discount'] > 0)
+                                    <tr><td>Mã {{ $quote['code'] }}</td><td>−{{ number_format($quote['discount'], 0, ',', '.') }} ₫</td></tr>
+                                @endif
                                 <tr>
                                     <td>Phí vận chuyển</td>
                                     <td>Miễn phí</td>

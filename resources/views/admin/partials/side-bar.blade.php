@@ -47,6 +47,7 @@
                          <ul class="nav child_menu">
                              <li><a href="{{ route('admin.product.add') }}">Thêm sản phẩm</a></li>
                              <li><a href="{{ route('admin.products.index') }}">Danh sách sản phẩm</a></li>
+                             <li><a href="{{ route('admin.promotions.index') }}">Khuyến mãi và mã giảm giá</a></li>
                          </ul>
                      </li>
                      @endif

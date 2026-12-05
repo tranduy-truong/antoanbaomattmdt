@@ -60,7 +60,7 @@
                                     <!-- PRICE -->
                                     <div class="product-price mb-10">
                                         <span class="price">
-                                            {{ number_format($product->price, 0, ',', '.') }} đ
+                                            @include('clients.components.price-promotion', ['product' => $product])
                                         </span>
                                     </div>
 
@@ -308,7 +308,7 @@
                                 </h2>
                                 <div class="product-price">
                                     <span>
-                                        {{ number_format($product->price, 0, ',', '.') }} đ
+                                        @include('clients.components.price-promotion', ['product' => $product])
                                     </span>
                                 </div>
                             </div>

@@ -60,7 +60,7 @@
                             <td>
                                 <img src="{{ asset($item->product->image_url) }}" alt="Product Image" width="50">
                             </td>
-                            <td>{{ number_format($item->price, 0, ',', '.') }} đ</td>
+                            <td>@if ($item->is_gift)<strong>Quà tặng giá 0đ</strong>@else{{ number_format($item->price, 0, ',', '.') }} ₫@endif</td>
                             <td>{{ $item->quantity }}</td>
                             <td>{{ number_format($item->price * $item->quantity, 0, ',', '.') }} đ</td>
                             </td>

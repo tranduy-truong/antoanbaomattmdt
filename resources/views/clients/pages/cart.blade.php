@@ -36,7 +36,8 @@
                                                 </h4>
                                             </td>
                                             <td class="cart-product-price">
-                                                {{ number_format($item['price'], 0, ',', '.') }} đ
+                                                @if (($item['oldPrice'] ?? 0) > $item['price'])<del>{{ number_format($item['oldPrice'], 0, ',', '.') }} ₫</del>@endif
+                                                {{ number_format($item['price'], 0, ',', '.') }} ₫
                                             </td>
                                             <td class="cart-product-quantity">
                                                 <div class="cart-plus-minus">
@@ -57,6 +58,15 @@
                                             <td colspan="6" class="text-center">Không có sản phẩm nào trong giỏ hàng</td>
                                         </tr>
                                     @endforelse
+                                    @foreach (($quote['rows'] ?? []) as $gift)
+                                        @if ($gift['gift'])
+                                            <tr><td colspan="3">{{ $gift['name'] }} <strong>Quà tặng giá 0đ</strong></td>
+                                                <td colspan="2">× {{ $gift['quantity'] }}</td><td>0 ₫</td></tr>
+                                        @endif
+                                    @endforeach
+                                    @if (($quote['unavailableGifts'] ?? false) || session('promotion_cart_error'))
+                                        <tr><td colspan="6">{{ session('promotion_cart_error', 'Một số suất quà đã hết hàng.') }}</td></tr>
+                                    @endif
 
                                 </tbody>
                             </table>
