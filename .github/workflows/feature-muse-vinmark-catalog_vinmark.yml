@@ -7,7 +7,14 @@ on:
   push:
     branches:
       - 'feature/muse-vinmark-catalog'
+    paths-ignore:
+      - '.github/workflows/feature-muse-vinmark-catalog_vinmark.yml'
   workflow_dispatch:
+    inputs:
+      migration_only:
+        description: Run pending Vinmark bank transfer migration without redeploying
+        type: boolean
+        default: false
 
 concurrency:
   group: vinmark-azure-production
@@ -15,6 +22,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !inputs.migration_only }}
     runs-on: ubuntu-latest
     permissions:
       contents: read #This is required for actions/checkout
@@ -45,6 +53,7 @@ jobs:
           path: .
 
   deploy:
+    if: ${{ !inputs.migration_only }}
     runs-on: ubuntu-latest
     needs: build
     permissions:
@@ -72,16 +81,42 @@ jobs:
           slot-name: 'Production'
           package: .
 
+  migrate:
+    if: ${{ always() && !cancelled() && (inputs.migration_only || needs.deploy.result == 'success') }}
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      id-token: write
+    steps:
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_B96CB4BFBCF7461382C8C1952B4BD301 }}
+          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_775F860BCEF7475398A9C353F2FAD5F1 }}
+          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_F775F8C9D5934C418A9258B7B08B8A1B }}
+
       - name: Apply Vinmark bank transfer migration
         shell: bash
         run: |
           set -euo pipefail
           log="vinmark-payment-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          curl -fsS --retry 4 --retry-all-errors --retry-delay 5 --max-time 12 \
+            -o /dev/null 'https://vinmark-etgyfparg4che4d5.eastasia-01.azurewebsites.net/up'
           instance=$(az webapp list-instances --resource-group vinmark_group --name vinmark --query '[0].name' --output tsv)
           test -n "$instance"
-          az webapp exec --resource-group vinmark_group --name vinmark --mode execute --instance "$instance" \
-            --cwd /home/site/wwwroot --shell /bin/sh \
-            --shell-command "php artisan migrate --force --path=database/migrations/2026_12_05_000001_add_payos_transfer_to_payments.php > /home/LogFiles/$log.log 2>&1; printf '%s\\n' \$? > /home/LogFiles/$log.exit"
+          for attempt in {1..5}; do
+            if output=$(az webapp exec --resource-group vinmark_group --name vinmark --mode execute --instance "$instance" \
+              --cwd /home/site/wwwroot --shell /bin/sh \
+              --shell-command "php artisan migrate --force --path=database/migrations/2026_12_05_000001_add_payos_transfer_to_payments.php > /home/LogFiles/$log.log 2>&1; printf '%s\\n' \$? > /home/LogFiles/$log.exit" 2>&1); then
+              break
+            fi
+            printf '%s\n' "$output"
+            if [[ "$attempt" == "5" || "$output" != *"web app is busy"* ]]; then
+              exit 1
+            fi
+            sleep 15
+          done
           token=$(az account get-access-token --query accessToken --output tsv)
           echo "::add-mask::$token"
           scm="https://vinmark-etgyfparg4che4d5.scm.eastasia-01.azurewebsites.net"
