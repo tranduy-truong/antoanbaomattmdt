@@ -48,6 +48,7 @@
                              <li><a href="{{ route('admin.product.add') }}">Thêm sản phẩm</a></li>
                              <li><a href="{{ route('admin.products.index') }}">Danh sách sản phẩm</a></li>
                              <li><a href="{{ route('admin.promotions.index') }}">Khuyến mãi và mã giảm giá</a></li>
+                             <li><a href="{{ route('admin.app-banners.index') }}">Banner ứng dụng</a></li>
                          </ul>
                      </li>
                      @endif

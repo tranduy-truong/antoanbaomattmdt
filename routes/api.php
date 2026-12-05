@@ -35,3 +35,5 @@ Route::post('/mobile/contact', [\App\Http\Controllers\Clients\ContactController:
 Route::post('/mobile/search/image', [\App\Http\Controllers\Api\ImageSearchController::class, 'recognize'])->middleware('throttle:5,1');
 
 Route::post('/mobile/promotions/quote', [\App\Http\Controllers\Api\MobileCheckoutController::class, 'promotionsQuote'])->middleware('throttle:120,1');
+
+Route::get('/banners', [\App\Http\Controllers\Api\AppBannerController::class, 'index']);

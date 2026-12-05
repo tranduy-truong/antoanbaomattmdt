@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       migration_only:
-        description: Run pending Vinmark payment and promotion migrations without redeploying
+        description: Run pending Vinmark migrations without redeploying
         type: boolean
         default: false
 
@@ -96,7 +96,7 @@ jobs:
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_775F860BCEF7475398A9C353F2FAD5F1 }}
           subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_F775F8C9D5934C418A9258B7B08B8A1B }}
 
-      - name: Apply Vinmark bank transfer migration
+      - name: Apply Vinmark migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -108,7 +108,7 @@ jobs:
           for attempt in {1..5}; do
             if output=$(az webapp exec --resource-group vinmark_group --name vinmark --mode execute --instance "$instance" \
               --cwd /home/site/wwwroot --shell /bin/sh \
-              --shell-command "php artisan migrate --force --path=database/migrations/2026_12_05_000001_add_payos_transfer_to_payments.php --path=database/migrations/2026_12_05_000002_create_promotions.php > /home/LogFiles/$log.log 2>&1; printf '%s\\n' \$? > /home/LogFiles/$log.exit" 2>&1); then
+              --shell-command "php artisan migrate --force --path=database/migrations/2026_12_05_000001_add_payos_transfer_to_payments.php --path=database/migrations/2026_12_05_000002_create_promotions.php --path=database/migrations/2026_12_05_000003_create_app_banners.php > /home/LogFiles/$log.log 2>&1; printf '%s\\n' \$? > /home/LogFiles/$log.exit" 2>&1); then
               break
             fi
             printf '%s\n' "$output"
