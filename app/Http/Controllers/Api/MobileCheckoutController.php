@@ -10,12 +10,14 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ShippingAddress;
 use App\Models\User;
+use App\Support\VinmarkPayOS;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class MobileCheckoutController extends Controller
@@ -282,7 +284,7 @@ class MobileCheckoutController extends Controller
                 ? implode(', ', array_filter([$order->shippingAddress->address, $order->shippingAddress->city]))
                 : null,
             'paymentMethod' => $order->payment?->payment_method,
-            'paymentStatus' => $order->payment?->status,
+            'paymentStatus' => MobileOrderPaymentController::summary($order)['paymentStatus'],
             'paymentUrl' => $order->payment?->status === 'pending' ? $order->payment->payos_checkout_url : null,
             'canCancel' => $order->canCancel(),
             'items' => $order->orderItems->map(fn (OrderItem $item) => [
@@ -301,6 +303,7 @@ class MobileCheckoutController extends Controller
         $data = $request->validate([
             'request_id' => 'required|uuid',
             'payment_method' => 'sometimes|in:cash,payos',
+            'native_transfer' => 'sometimes|boolean',
             'shipping_address_id' => 'sometimes|required|integer|min:1',
             'items' => 'required|array|min:1|max:100',
             'items.*.id' => 'required|integer|min:1|distinct',
@@ -314,6 +317,10 @@ class MobileCheckoutController extends Controller
         }
 
         $method = $data['payment_method'] ?? 'cash';
+        $nativeTransfer = $method === 'payos' && !empty($data['native_transfer']);
+        if ($nativeTransfer && !Schema::hasColumn('payments', 'payos_transfer')) {
+            return response()->json(['message' => 'Chuyển khoản ngân hàng đang được cập nhật. Hãy thử lại sau.'], 503);
+        }
         try {
             $order = DB::transaction(function () use ($user, $data, $method) {
                 User::whereKey($user->id)->lockForUpdate()->firstOrFail();
@@ -322,13 +329,13 @@ class MobileCheckoutController extends Controller
                     return $existing;
                 }
 
-                if ($method === 'payos' && !\App\Support\VinmarkPayOS::enabled()) {
-                    throw ValidationException::withMessages(['payment_method' => 'Chuyển khoản QR hiện chưa khả dụng.']);
+                if ($method === 'payos' && !VinmarkPayOS::enabled()) {
+                    throw ValidationException::withMessages(['payment_method' => 'Chuyển khoản ngân hàng hiện chưa khả dụng.']);
                 }
 
                 $address = ShippingAddress::where('user_id', $user->id)->where('default', true)->first();
                 if (!$address) {
-                    throw ValidationException::withMessages(['address' => 'Hãy đặt địa chỉ giao hàng mặc định trong tài khoản Vinmark trên web.']);
+                    throw ValidationException::withMessages(['address' => 'Hãy chọn địa chỉ giao hàng mặc định trong Vinmark.']);
                 }
 
                 if (isset($data['shipping_address_id']) && (int) $data['shipping_address_id'] !== $address->id) {
@@ -382,7 +389,10 @@ class MobileCheckoutController extends Controller
                 ]);
 
                 if ($method === 'payos') {
-                    \App\Support\VinmarkPayOS::createLink($order, $payment);
+                    $expiresAt = !empty($data['native_transfer'])
+                        ? now()->addMinutes(MobileOrderPaymentController::QR_VALID_MINUTES)->timestamp
+                        : null;
+                    VinmarkPayOS::createLink($order, $payment, $expiresAt);
                 }
 
                 return $order;
@@ -393,10 +403,7 @@ class MobileCheckoutController extends Controller
         }
 
         $payment = $order->payment;
-        return response()->json([
-            'id' => $order->id,
-            'paymentMethod' => $payment?->payment_method,
-            'paymentStatus' => $payment?->status,
+        return response()->json(MobileOrderPaymentController::summary($order) + [
             'paymentUrl' => $payment?->status === 'pending' ? $payment->payos_checkout_url : null,
         ]);
     }

@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 class Payment extends Model
 {
     protected $fillable = ['order_id', 'payment_method', 'transaction_id', 'amount', 'status', 'paid_at'];
+    protected $casts = ['payos_transfer' => 'array'];
+    protected $hidden = ['payos_transfer'];
 
     public function order(){
         return $this->hasOne(Order::class);

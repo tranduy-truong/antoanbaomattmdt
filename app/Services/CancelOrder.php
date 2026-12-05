@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Order;
 use App\Models\Product;
+use App\Support\VinmarkPayOS;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -33,13 +34,11 @@ class CancelOrder
                     throw ValidationException::withMessages(['order' => 'Không thể hủy giao dịch này.']);
                 }
                 try {
-                    $link = \App\Support\VinmarkPayOS::client()->paymentRequests
-                        ->cancel($payment->payos_link_id, 'Vinmark cancelled order');
-                } catch (\PayOS\Exceptions\PayOSException) {
-                    throw ValidationException::withMessages(['order' => 'payOS chưa xác nhận hủy. Hãy thử lại.']);
+                    $closed = VinmarkPayOS::closeUnpaidLink($payment, 'Vinmark cancelled order');
+                } catch (\PayOS\Exceptions\PayOSException | \UnexpectedValueException) {
+                    throw ValidationException::withMessages(['order' => 'Chưa xác nhận được việc hủy giao dịch. Hãy thử lại.']);
                 }
-                if ($link->status !== \PayOS\Models\V2\PaymentRequests\PaymentLinkStatus::CANCELLED
-                    || $link->amountPaid !== 0) {
+                if (!$closed) {
                     throw ValidationException::withMessages(['order' => 'Giao dịch đã nhận tiền hoặc chưa được hủy.']);
                 }
                 $payment->update(['status' => 'failed']);

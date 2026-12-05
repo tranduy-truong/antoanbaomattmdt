@@ -15,6 +15,9 @@ Route::post('/mobile/register', [\App\Http\Controllers\Clients\AuthController::c
 Route::get('/mobile/cart', [\App\Http\Controllers\Api\MobileCheckoutController::class, 'cart']);
 Route::put('/mobile/cart', [\App\Http\Controllers\Api\MobileCheckoutController::class, 'updateCart'])->middleware('throttle:120,1');
 Route::get('/mobile/orders', [\App\Http\Controllers\Api\MobileCheckoutController::class, 'orders']);
+Route::get('/mobile/orders/{id}/payment', [\App\Http\Controllers\Api\MobileOrderPaymentController::class, 'show'])->whereNumber('id');
+Route::post('/mobile/orders/{id}/payment/renew', [\App\Http\Controllers\Api\MobileOrderPaymentController::class, 'renew'])
+    ->whereNumber('id')->middleware('throttle:6,1');
 Route::get('/mobile/profile', [\App\Http\Controllers\Api\MobileCheckoutController::class, 'profile']);
 Route::post('/mobile/profile', [\App\Http\Controllers\Api\MobileCheckoutController::class, 'updateProfile'])->middleware('throttle:20,1');
 Route::post('/mobile/password', [\App\Http\Controllers\Api\MobileCheckoutController::class, 'changePassword'])->middleware('throttle:10,1');

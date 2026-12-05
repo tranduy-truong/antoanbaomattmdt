@@ -9,6 +9,10 @@ on:
       - 'feature/muse-vinmark-catalog'
   workflow_dispatch:
 
+concurrency:
+  group: vinmark-azure-production
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -52,7 +56,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: php-app
-      
+
       - name: Login to Azure
         uses: azure/login@v2
         with:
@@ -67,4 +71,31 @@ jobs:
           app-name: 'vinmark'
           slot-name: 'Production'
           package: .
-          
+
+      - name: Apply Vinmark bank transfer migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="vinmark-payment-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          instance=$(az webapp list-instances --resource-group vinmark_group --name vinmark --query '[0].name' --output tsv)
+          test -n "$instance"
+          az webapp exec --resource-group vinmark_group --name vinmark --mode execute --instance "$instance" \
+            --cwd /home/site/wwwroot --shell /bin/sh \
+            --shell-command "php artisan migrate --force --path=database/migrations/2026_12_05_000001_add_payos_transfer_to_payments.php > /home/LogFiles/$log.log 2>&1; printf '%s\\n' \$? > /home/LogFiles/$log.exit"
+          token=$(az account get-access-token --query accessToken --output tsv)
+          echo "::add-mask::$token"
+          scm="https://vinmark-etgyfparg4che4d5.scm.eastasia-01.azurewebsites.net"
+          for attempt in {1..20}; do
+            if result=$(curl -fsS --max-time 8 -H "Authorization: Bearer $token" "$scm/api/vfs/LogFiles/$log.exit" 2>/dev/null); then
+              if [[ "$result" == "0" ]]; then
+                echo "Vinmark transfer migration completed."
+                exit 0
+              fi
+              echo "::error::Vinmark transfer migration returned status $result. See $log.log in App Service logs."
+              exit 1
+            fi
+            sleep 3
+          done
+          echo "::error::The migration completion marker could not be read from App Service."
+          exit 1
+
